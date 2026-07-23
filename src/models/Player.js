@@ -1,10 +1,10 @@
-import { CourtSide, Hand, PlayerStatus } from "../types/enums.js";
+import { CourtSide, Gender, Hand, PlayerStatus } from "../types/enums.js";
 import { GameConfig } from "../config/GameConfig.js";
 
 export class Player {
   constructor(data = {}) {
     this.id = data.id ?? crypto.randomUUID(); this.firstName = data.firstName ?? ""; this.lastName = data.lastName ?? "";
-    this.country = data.country ?? "Spain"; this.age = data.age ?? 18; this.clubId = data.clubId ?? null;
+    this.country = data.country ?? "Spain"; this.gender = data.gender ?? Gender.MALE; this.age = data.age ?? 18; this.clubId = data.clubId ?? null;
     this.hand = data.hand ?? Hand.RIGHT; this.side = data.side ?? CourtSide.LEFT; this.status = data.status ?? PlayerStatus.ACTIVE;
     this.attributes = { attack: 50, defense: 50, volley: 50, smash: 50, lob: 50, speed: 50, stamina: 50, mental: 50, ...data.attributes };
     this.confidence = data.confidence ?? 50; this.morale = data.morale ?? 50; this.fatigue = data.fatigue ?? 0;
