@@ -248,6 +248,9 @@ button:active{transform:translateY(1px)}
       <div class="foot" id="persoDesc" style="text-align:left;min-height:14px"></div>
       <label style="font-size:10px;text-transform:uppercase;letter-spacing:1px;color:var(--gris)">Color</label>
       <div class="fila" id="colores" style="margin:5px 0"></div>
+      <label style="font-size:10px;text-transform:uppercase;letter-spacing:1px;color:var(--gris)">Dificultad</label>
+      <div class="fila" id="dificultades" style="margin:5px 0"></div>
+      <div class="foot" id="dificultadDesc" style="text-align:left"></div>
     </div>
     <div class="card">
       <h3>Estilo de juego</h3>
@@ -268,6 +271,9 @@ button:active{transform:translateY(1px)}
       </div>
       <label style="font-size:10px;text-transform:uppercase;letter-spacing:1px;color:var(--gris)">Color del club</label>
       <div class="fila" id="coloresClub" style="margin:5px 0 12px"></div>
+      <label style="font-size:10px;text-transform:uppercase;letter-spacing:1px;color:var(--gris)">Dificultad</label>
+      <div class="fila" id="dificultadesClub" style="margin:5px 0"></div>
+      <div class="foot" id="dificultadClubDesc" style="text-align:left;margin-bottom:10px"></div>
       <div style="font-size:12px;color:var(--gris);line-height:1.6">Presupuesto inicial: <b style="color:var(--texto)">1.200 €</b>. Ficha al menos <b style="color:var(--texto)">2 jugadores</b> del mercado para poder competir. Cada semana pagarás sus salarios; los premios y los socios sostienen la caja.</div>
     </div>
     <div class="card">
@@ -328,6 +334,8 @@ button:active{transform:translateY(1px)}
           <div class="meta" id="hMeta"></div>
         </div>
         <div class="card"><h3>Atributos</h3><div class="attrs" id="attrs"></div></div>
+        <div class="card"><h3>Comparador de pareja</h3><div id="comparadorPareja"></div></div>
+        <div class="card"><h3>Evolución · <em>últimas 104 semanas</em></h3><div id="graficaProgreso"></div></div>
         <div class="card">
           <h3>Pareja · <em id="compName"></em></h3>
           <div class="meta" id="compMeta" style="margin-top:0"></div>
@@ -534,7 +542,7 @@ function wchoice(items){let s=items.reduce((x,i)=>x+i.w,0),r=Math.random()*s;for
 
 let PRESION=0;
 function calcPresion(){return Math.min(1,calcPresion_base()+(match&&match.rivBoost||0));}
-let TACT={agres:"normal",diana:"repartir"};
+let TACT={agres:"normal",diana:"repartir",red:"equilibrada",patron:"mixto"};
 let torneo_ultimo=null;
 function factorPerso(pl){
   if(PRESION<.5) return {aggr:1,err:1};
@@ -560,6 +568,7 @@ function chooseShot(pl,ctx,opp){
     if(!opp.atNet&&k==="dejada") w*=1.6;
     if(!opp.atNet&&(k==="globo"||k==="globoRapido")) w*=.35;
     if(AGRESIVOS.includes(k)) w*=fp.aggr;
+    if(ctx.team===0&&match&&!match.cpu&&window.RPMMatchTactics) w*=window.RPMMatchTactics.tacticalShotMultiplier(TACT,k);
     return {k,w:Math.max(w,.02)};
   });
   return wchoice(items);
@@ -635,7 +644,7 @@ const F_ERR=["Se le va por poco...","¡A la red! Error no forzado.","La bola mue
 const F_PERSO={valiente:" — no le tiembla el pulso",conservador:" — a lo seguro",frio:" — hielo en las venas",emocionalAlto:" — está en racha y se nota",emocionalBajo:" — se le nota la tensión"};
 
 let teams=[],stats;
-function mkStats(){return {jug:[{w:0,e:0},{w:0,e:0}]};}
+function mkStats(){return {jug:[{w:0,e:0},{w:0,e:0}],shots:{}};}
 
 /* ================= SONIDO (WebAudio sintetizado) ================= */
 let AC=null, SND=true;
@@ -730,7 +739,7 @@ function buildPoint(server){
     rally++;
     const team=teams[t],opp=teams[1-t];
     const pl=team.jug[hIdx];
-    if(shotKey!=="saque") shotKey=chooseShot(pl,{...ctx,atNet:team.atNet},opp);
+    if(shotKey!=="saque") shotKey=chooseShot(pl,{...ctx,atNet:team.atNet,team:t},opp);
     const jug=pl.n;
     const s=SHOTS[shotKey];
     let com=`${jug} — ${s.label}`;
@@ -745,6 +754,10 @@ function buildPoint(server){
     if(opp._defQ===undefined) opp._defQ=Math.round((mediaAttrs(opp.jug[0].attrs)+mediaAttrs(opp.jug[1].attrs))/2);
     if(team._quimLado===undefined) team._quimLado=quimicaLado(team);
     const outcome=shotKey==="saque"?"sigue":resolveShot(pl,shotKey,{...ctx,team:t,oppDef:opp._defQ,oppScrambling:opp._scr,_quimLado:team._quimLado},rally);
+    if(shotKey!=="saque"){
+      const ss=stats[t].shots[shotKey]||(stats[t].shots[shotKey]={attempts:0,winners:0,errors:0}); ss.attempts++;
+      if(outcome==="winner")ss.winners++; if(outcome==="error")ss.errors++;
+    }
 
     if(outcome==="error"){
       stats[t].jug[hIdx].e++;
@@ -768,13 +781,15 @@ function buildPoint(server){
       const best=val(0)>=val(1)?0:1;
       if(best!==nIdx&&val(best)-val(1-best)>24){nIdx=best;inc.ctx.mia=true;}
     }
+    if(t===0&&match&&!match.cpu&&window.RPMMatchTactics){nIdx=window.RPMMatchTactics.targetReceiver(TACT,opp.jug,nIdx);inc.c.x=nIdx===0?R(1.2,4.3):R(5.7,8.8);}
     if(["globo","globoRapido"].includes(shotKey)&&opp.atNet){
       opp.atNet=false;team.atNet=true;
       ev.push({team:t,jug,shotKey,com:com+" · ¡y ganan la red!",from:contact,to:inc.c,vuelo:inc.vuelo,net:[A.atNet,B.atNet],recvIdx:nIdx});
     } else {
-      if(shotKey==="saque") team.atNet=true;
+      if(shotKey==="saque") team.atNet=!(t===0&&TACT.red==="fondo");
       if(shotKey==="dejada"&&!opp.atNet){opp.atNet=true;opp._scr=true;}
       if(shotKey==="bajada"){team.atNet=true;opp.atNet=false;}
+      if(t===0&&TACT.red==="subir"&&["chiquita","fondo","bandeja"].includes(shotKey)&&Math.random()<.55)team.atNet=true;
       ev.push({team:t,jug,shotKey,com,from:contact,to:inc.c,vuelo:inc.vuelo,net:[A.atNet,B.atNet],recvIdx:nIdx});
     }
     teams[1-t]._scr=["dejada","vibora","remate"].includes(shotKey)&&Math.random()<.5;
@@ -1134,7 +1149,7 @@ function nombrePorSexo(sx){return pick(sx==="F"?NOMBRES_F:NOMBRES_M);}
 let G=null;            // {v, modo:"carrera"|"club", world, carrera?, clubG?}
 let torneo=null,match=null,speed=1.6;
 let tabActiva="semana",cmTab="semana";
-let lado=null,colorSel=COLORES[0],persoSel=null,colorClubSel=COLORES[0],sexoSel="M",sexoClubSel="M";
+let lado=null,colorSel=COLORES[0],persoSel=null,colorClubSel=COLORES[0],sexoSel="M",sexoClubSel="M",dificultadSel="manager",slotActivo=null;
 
 const SLOTS={carrera:"rpm_carrera_v1",club:"rpm_club_v1"};
 function lsGet(k){try{return localStorage.getItem(k);}catch(e){return null;}}
@@ -1150,11 +1165,32 @@ function lsDel(k){try{localStorage.removeItem(k);}catch(e){}}
 })();
 function guardar(){
   if(!G) return;
-  const ok=lsSet(SLOTS[G.modo],JSON.stringify(G));
+  G.dificultad=G.dificultad||"manager";
+  let ok=false;
+  try{
+    if(window.RPMPhaseOne){
+      slotActivo=slotActivo||window.RPMPhaseOne.createSlotId(G.modo);
+      window.RPMPhaseOne.saveToSlot(localStorage,G,slotActivo); ok=true;
+    } else ok=lsSet(SLOTS[G.modo],JSON.stringify(G));
+  }catch(e){ ok=lsSet(SLOTS[G.modo],JSON.stringify(G)); }
   const st=G.modo==="carrera"?G.carrera.semana:G.clubG.semana;
   document.getElementById("footSave").textContent=ok
     ? `RISING GAMES · v3.0 — ${G.modo} guardada ✓ (semana ${st})`
     : `RISING GAMES · v2.0 — guardado local no disponible aquí: usa «⤓ Exportar» para no perder la partida`;
+}
+function slotsModo(modo){
+  try{ return window.RPMPhaseOne?window.RPMPhaseOne.readSlotIndex(localStorage).filter(s=>s.mode===modo):[]; }catch(e){ return []; }
+}
+function dificultadInfo(k){
+  return {accesible:"Economía +15%, rivales algo más asequibles y menos lesiones.",manager:"La experiencia equilibrada y recomendada.",experto:"Economía exigente, informes inciertos, rivales más fuertes y más lesiones."}[k]||"";
+}
+function difCfg(){ return window.RPMPhaseOne?window.RPMPhaseOne.difficultyConfig((G&&G.dificultad)||dificultadSel):{opponent:1,economy:1,injury:1,scouting:.72}; }
+function pintarDificultades(id,descId){
+  const el=document.getElementById(id); if(!el)return;
+  const nombres={accesible:"Accesible",manager:"Manager",experto:"Experto"};
+  el.innerHTML=Object.entries(nombres).map(([k,n])=>`<button class="selbtn${dificultadSel===k?" on":""}" data-dif="${k}">${n}</button>`).join("");
+  el.querySelectorAll("button").forEach(b=>b.onclick=()=>{dificultadSel=b.dataset.dif;pintarDificultades(id,descId);});
+  document.getElementById(descId).textContent=dificultadInfo(dificultadSel);
 }
 document.getElementById("btnExport").onclick=()=>{
   if(!G) return;
@@ -1172,7 +1208,7 @@ document.getElementById("fileImport").onchange=(e)=>{
     try{
       const data=JSON.parse(rd.result);
       if(!data||!data.modo) throw new Error("formato");
-      G=data; guardar(); entrarPartida();
+      G=data; slotActivo=null; entrarPartida();
     }catch(err){ alert("No se pudo leer la partida."); }
   };
   rd.readAsText(f);
@@ -1397,6 +1433,11 @@ function irA(s){
   if(s==="partido"){resize();draw();}
 }
 function infoSlot(modo){
+  const modernos=slotsModo(modo);
+  if(modernos.length){
+    const s=modernos[0],d=window.RPMPhaseOne.loadSlot(localStorage,s.id);
+    return {d,id:s.id,txt:`${s.name} · T${s.season} S${s.week} · ${s.difficulty}`};
+  }
   const raw=lsGet(SLOTS[modo]);
   if(!raw) return null;
   try{
@@ -1408,10 +1449,10 @@ function infoSlot(modo){
   }catch(e){ return null; }
 }
 function pintarMenu(){
-  const sc=infoSlot("carrera"), scl=infoSlot("club");
+  const sc=infoSlot("carrera"), scl=infoSlot("club"), nc=slotsModo("carrera").length, nl=slotsModo("club").length;
   const bC=document.getElementById("btnCarrera"), bCl=document.getElementById("btnClub");
-  bC.textContent = sc?`🎾 Carrera de jugador ·  continuar o nueva` : "🎾 Carrera de jugador";
-  bCl.textContent = scl?`🏟 Modo club ·  continuar o nueva` : "🏟 Modo club";
+  bC.textContent = sc?`🎾 Carrera de jugador · ${Math.max(1,nc)} partida(s)` : "🎾 Carrera de jugador";
+  bCl.textContent = scl?`🏟 Modo club · ${Math.max(1,nl)} partida(s)` : "🏟 Modo club";
   document.getElementById("menuInfo").textContent = (sc||scl)
     ? "Tienes partida guardada: al entrar podrás continuarla o empezar una nueva."
     : "El guardado es automático. Puedes exportar/importar tu partida como copia de seguridad.";
@@ -1426,23 +1467,21 @@ function quitarEl(el){
 }
 function abrirModo(modo){
   const s=infoSlot(modo);
-  const nueva=()=>{ if(modo==="carrera"){ pintarCrear(); irA("crear"); } else { prepararCrearClub(); irA("crearclub"); } };
-  const continuar=()=>{
-    const s2=infoSlot(modo);
+  const nueva=()=>{ slotActivo=null;dificultadSel="manager"; if(modo==="carrera"){ pintarCrear(); irA("crear"); } else { prepararCrearClub(); irA("crearclub"); } };
+  const continuar=(id)=>{
+    const s2=id&&window.RPMPhaseOne?{d:window.RPMPhaseOne.loadSlot(localStorage,id),id}:infoSlot(modo);
     if(!s2){ alert("La partida guardada no se pudo cargar."); lsDel(SLOTS[modo]); pintarMenu(); return; }
-    G=s2.d; entrarPartida();
+    G=s2.d; slotActivo=s2.id||null; dificultadSel=G.dificultad||"manager"; entrarPartida();
   };
   if(!s){ nueva(); return; }   // sin guardado: directo a crear
   // hay guardado → ventana de elección
   const ov=document.getElementById("modoModal")||(()=>{const d=document.createElement("div");d.id="modoModal";d.style.cssText="position:fixed;inset:0;background:rgba(10,13,19,.92);z-index:80;display:flex;align-items:center;justify-content:center;padding:16px";document.body.appendChild(d);return d;})();
   const etq=modo==="carrera"?"carrera":"club";
-  ov.innerHTML=`<div class="card" style="max-width:400px;width:100%">
+  const slots=slotsModo(modo);
+  const filas=slots.length?slots.map(x=>`<div class="opcion" style="margin-bottom:6px"><b>${x.name}</b> <span class="pill">${x.difficulty}</span><div class="d">Temporada ${x.season} · semana ${x.week}</div><div class="fila" style="margin-top:5px"><button class="pri mmLoad" data-id="${x.id}">▸ Continuar</button><button class="mmDelete" data-id="${x.id}">Eliminar</button></div></div>`).join(""):`<div class="opcion" style="margin-bottom:8px"><b>Partida guardada</b><div class="d">${s.txt}</div><button class="pri" style="width:100%;margin-top:6px" id="mmCont">▸ Continuar esta partida</button></div>`;
+  ov.innerHTML=`<div class="card" style="max-width:440px;width:100%;max-height:85vh;overflow:auto">
     <h3 style="margin-top:0">${modo==="carrera"?"🎾 Carrera de jugador":"🏟 Modo club"}</h3>
-    <div class="opcion" style="margin-bottom:8px">
-      <b>Partida guardada</b>
-      <div class="d">${s.txt}</div>
-      <button class="pri" style="width:100%;margin-top:6px" id="mmCont">▸ Continuar esta partida</button>
-    </div>
+    ${filas}
     <div class="opcion">
       <b>Empezar de cero</b>
       <div class="d">Crea una ${etq} nueva. ${modo==="carrera"?"Tu carrera":"Tu club"} guardada se conservará hasta que confirmes la nueva al terminar de crearla.</div>
@@ -1450,7 +1489,9 @@ function abrirModo(modo){
     </div>
     <button style="width:100%;margin-top:10px;background:none;color:var(--gris)" id="mmCerrar">Cancelar</button>
   </div>`;
-  document.getElementById("mmCont").onclick=()=>{ quitarEl(ov); continuar(); };
+  const cont=document.getElementById("mmCont"); if(cont)cont.onclick=()=>{ quitarEl(ov); continuar(); };
+  ov.querySelectorAll(".mmLoad").forEach(b=>b.onclick=()=>{quitarEl(ov);continuar(b.dataset.id);});
+  ov.querySelectorAll(".mmDelete").forEach(b=>b.onclick=()=>{if(confirm("¿Eliminar esta partida? Esta acción no se puede deshacer.")){window.RPMPhaseOne.deleteSlot(localStorage,b.dataset.id);quitarEl(ov);pintarMenu();}});
   document.getElementById("mmNueva").onclick=()=>{ quitarEl(ov); nueva(); };
   document.getElementById("mmCerrar").onclick=()=>quitarEl(ov);
   ov.onclick=(e)=>{ if(e.target===ov) quitarEl(ov); };
@@ -1467,6 +1508,7 @@ function repartirClubes(){
   });
 }
 function entrarPartida(){
+  G.dificultad=G.dificultad||"manager";
   if(G.world&&G.world.parejas&&G.world.parejas[0]&&G.world.parejas[0].club===undefined){
     repartirClubes();
   }
@@ -1822,6 +1864,7 @@ function pintarAvaEditor(){
   ctrls.innerHTML=campos.map(([c,lbl,mod])=>`<button class="selbtn" style="font-size:10px;padding:5px 4px" onclick="ciclaAva('${c}',1,${mod})">${lbl} ▸</button>`).join("")+`<button class="selbtn" style="font-size:10px;padding:5px 4px" onclick="AVA_EDIT={piel:(hashStr(document.getElementById('inNombre').value+Math.random()))%5,pelo:Math.floor(Math.random()*AVA_PELO.length),tipoPelo:Math.floor(Math.random()*5),gafas:Math.random()<.2?1:0,barba:Math.random()<.25?1:0};pintarAvaEditor();">🎲 Aleatorio</button>`;
 }
 function pintarCrear(){
+  pintarDificultades("dificultades","dificultadDesc");
   pintarAvaEditor();
   const cont=document.getElementById("colores");
   cont.innerHTML="";
@@ -1871,7 +1914,7 @@ function empezarCarrera(estiloKey){
   if(lado===null){lado=0;marcaLado();}
   if(persoSel===null) persoSel="frio";
   const nombre=document.getElementById("inNombre").value.trim()||"Jugador";
-  G={v:1,modo:"carrera",world:mkWorld(),clubG:null,carrera:{
+  slotActivo=null; G={v:2,modo:"carrera",dificultad:dificultadSel,world:mkWorld(),clubG:null,carrera:{
     nombre,estilo:estiloKey,perso:persoSel,lado,color:colorSel,ava:{...AVA_EDIT},_ropa:colorSel,
     attrs:{...ESTILOS[estiloKey].attrs},
     semana:1,edad:16,pts:0,dinero:2500,energia:100,conf:55,
@@ -2148,6 +2191,8 @@ function pintarJugador(){
     <div class="chip">Seguidores <b style="color:var(--lima)">${fmtFans(c.fans||0)}</b></div>
     <div class="chip">Ranking <b>#${miPuesto()}</b></div>`;
   document.getElementById("attrs").innerHTML=attrHtml(c.attrs);
+  pintarComparador(c,c.compi);
+  pintarGraficaProgreso(c);
   document.getElementById("compName").textContent=`${c.compi.pais||""} ${c.compi.n}`;
   const moral=c.compiMoral??65;
   document.getElementById("compMeta").innerHTML=`
@@ -2205,6 +2250,22 @@ function pintarJugador(){
     b.onclick=()=>{c.sponsor={...of};c.ofertasPatro=[];noticia("contrato",`${of.marca} ficha a ${nombreEntidad().replace("★ ","")}`,`${TIER_TXT[of.tier]} · +${of.sem}€/sem · objetivo top ${of.objetivo}`);avisa(`✍ Contrato con ${of.marca} (${TIER_TXT[of.tier]}): +${of.sem}€/sem, objetivo top ${of.objetivo}.`);fansAdd(of.tier>=3?300:60,"nuevo patrocinador");guardar();pintarCarrera();};
     d.appendChild(b);st.appendChild(d);
   });
+}
+function pintarComparador(a,b){
+  const el=document.getElementById("comparadorPareja"); if(!el||!b)return;
+  const cmp=window.RPMPhaseOne?window.RPMPhaseOne.playerComparison([a,b],ATTR_KEYS):{rows:ATTR_KEYS.map(k=>({key:k,values:[a.attrs[k],b.attrs[k]]})),averages:[mediaAttrs(a.attrs),mediaAttrs(b.attrs)]};
+  el.innerHTML=`<div class="foot" style="text-align:left;margin-bottom:6px"><b>${a.nombre||a.n}</b> ${cmp.averages[0]} · <b>${b.n}</b> ${cmp.averages[1]}</div>`+cmp.rows.map(r=>{const max=Math.max(...r.values,1);return `<div style="display:grid;grid-template-columns:62px 1fr 30px 1fr 30px;gap:5px;align-items:center;font-size:10px;margin:4px 0"><span>${r.key}</span><i style="height:6px;background:var(--lima);width:${r.values[0]}%;justify-self:end"></i><b>${r.values[0]}</b><i style="height:6px;background:var(--azul);width:${r.values[1]}%"></i><b>${r.values[1]}</b></div>`;}).join("");
+}
+function guardarHistorial(){
+  if(!G||!window.RPMPhaseOne)return;
+  const e=ent(); window.RPMPhaseOne.recordHistory(e,{season:temporada(),week:semanaTemp(),rank:miPuesto(),points:e.pts,money:e.dinero,level:nivelEntidad()});
+}
+function pintarGraficaProgreso(e){
+  const el=document.getElementById("graficaProgreso");if(!el)return;
+  const h=e.historialProgreso||[]; if(h.length<2){el.innerHTML='<div class="foot" style="text-align:left">La gráfica aparecerá después de avanzar una semana.</div>';return;}
+  const w=360,hh=110,pad=18,min=Math.min(...h.map(x=>x.rank)),max=Math.max(...h.map(x=>x.rank)),den=Math.max(1,max-min);
+  const pts=h.map((x,i)=>`${pad+i*(w-pad*2)/Math.max(1,h.length-1)},${pad+(x.rank-min)*(hh-pad*2)/den}`).join(" ");
+  el.innerHTML=`<svg viewBox="0 0 ${w} ${hh}" style="width:100%;height:120px;background:#111620;border:1px solid var(--borde)"><polyline points="${pts}" fill="none" stroke="var(--lima)" stroke-width="3"/><text x="5" y="12" fill="#8B94A7" font-size="9">#${min} mejor</text><text x="5" y="${hh-4}" fill="#8B94A7" font-size="9">#${max}</text></svg><div class="foot">Ranking · ${h.length} semanas registradas</div>`;
 }
 function ficharPareja(ci){
   const c=G.carrera, cand=c.mercadoP[ci], prima=primaFichaje(cand);
@@ -2663,6 +2724,7 @@ function avanzarSemanaCarrera(){
   ofertaStaffSemanal();
   chequeaHitos();
   guardaPosiciones();
+  guardarHistorial();
   guardar();
   pintarCarrera();
 }
@@ -2903,6 +2965,7 @@ function mkMercadoLibre(sx){const a=[],seen=new Set();for(let i=0;i<8;i++){let j
 let mercadoTmp=null,plantillaTmp=[];
 
 function prepararCrearClub(){
+  pintarDificultades("dificultadesClub","dificultadClubDesc");
   const cont=document.getElementById("coloresClub");
   cont.innerHTML="";
   COLORES.forEach(c=>{
@@ -2946,7 +3009,7 @@ function pintarMercadoInicial(){
     if(plantillaTmp.length<2) return;
     const gasto2=plantillaTmp.reduce((s,j)=>s+costeFichaje(j),0);
     const nombre=document.getElementById("inClubNombre").value.trim()||"Rising Pádel Club";
-    G={v:1,modo:"club",world:mkWorld(),carrera:null,clubG:{
+    slotActivo=null; G={v:2,modo:"club",dificultad:dificultadSel,world:mkWorld(),carrera:null,clubG:{
       nombre,color:colorClubSel,
       plantilla:plantillaTmp.map(j=>({...j})),
       alin:[0,1],alinB:null,quims:{},
@@ -3539,6 +3602,7 @@ function avanzarSemanaClub(){
   ofertaStaffSemanal();
   chequeaHitos();
   guardaPosiciones();
+  guardarHistorial();
   guardar();
   pintarClubM();
 }
@@ -3608,7 +3672,7 @@ function infoPropia(){
   return `Pareja del ${cl.nombre}: ${al[0].n} (${mediaAttrs(al[0].attrs)}) + ${al[1].n} (${mediaAttrs(al[1].attrs)}) · química ${quimActual(cl)}`;
 }
 function pintarPlanPartido(){
-  const e=ent(); if(!e.tactica) e.tactica={agres:"normal",diana:"repartir"};
+  const e=ent(); e.tactica=window.RPMMatchTactics?window.RPMMatchTactics.normalizeTactics(e.tactica):{agres:"normal",diana:"repartir",red:"equilibrada",patron:"mixto",...(e.tactica||{})};
   const t=e.tactica;
   const ent_=entrenadorActual();
   const row=document.getElementById("planPartido");
@@ -3617,7 +3681,11 @@ function pintarPlanPartido(){
   <div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center">
     ${btn("agres","conservadora","Segura")}${btn("agres","normal","Normal")}${btn("agres","agresiva","A degüello")}
     <span style="color:var(--gris2)">·</span>
-    ${btn("diana","repartir","Repartir")}${btn("diana","debil","Al flojo")}
+    ${btn("diana","repartir","Repartir")}${btn("diana","debil","Al flojo")}${btn("diana","izquierda","Rival izq.")}${btn("diana","derecha","Rival der.")}
+    <span style="color:var(--gris2)">·</span>
+    ${btn("red","fondo","Esperar")}${btn("red","equilibrada","Red equilibrada")}${btn("red","subir","Tomar la red")}
+    <span style="color:var(--gris2)">·</span>
+    ${btn("patron","construir","Construir")}${btn("patron","mixto","Variar")}${btn("patron","finalizar","Finalizar")}
   </div>
   ${G.modo==="carrera"?`<div class="foot" style="text-align:left;margin-top:4px">${ent_.id>0?`${ent_.n} puede llevar el partido por ti: elige táctica según el rival y la ajusta set a set.`:"Sin entrenador: si delegas la simulación, irá a instinto (táctica normal, ajustes básicos)."}</div>`:`<div class="foot" style="text-align:left;margin-top:4px">Si delegas, el banquillo ajusta la táctica set a set.</div>`}`;
   document.getElementById("btnSimCoach").textContent=G.modo==="carrera"&&ent_.id>0?`🧠 Simular: decide ${ent_.n}`:"🧠 Simular: decide el banquillo";
@@ -3635,6 +3703,9 @@ function coachTactica(){
   if(s0>s1&&diff<0) agres="conservadora";                             // ganando al fuerte: administra
   const diana = Math.abs((r.jug[0]?mediaAttrs(r.jug[0].attrs):50)-(r.jug[1]?mediaAttrs(r.jug[1].attrs):50))>=5?"debil":"repartir";
   TACT.agres=agres; TACT.diana=diana;
+  TACT.red=nivR>mio?"fondo":"subir";
+  const nr=window.RPMMatchTactics?window.RPMMatchTactics.scoutingReport(r):null;
+  TACT.patron=nr&&nr.net>nr.defense+5?"construir":nr&&nr.defense>nr.net+5?"finalizar":"mixto";
 }
 function pintarTorneo(){
   pintarPlanPartido();
@@ -3645,11 +3716,13 @@ function pintarTorneo(){
   const persos=r.jug.map(j=>`${j.pais||""} ${j.n} (${PERSONALIDADES[j.perso].n.toLowerCase()})`).join(" · ");
   const entrada=torneo.startFase===2?"Cabezas de serie: directos al cuadro final.":"Entrada por la previa clasificatoria.";
   const clubR=(r.club!==undefined)?` <span class="pill" style="color:${CLUBES_NPC[r.club].color}">● ${CLUBES_NPC[r.club].n}</span>`:"";
+  const scout=window.RPMMatchTactics?window.RPMMatchTactics.scoutingReport(r):null;
+  const scoutHtml=scout?`<div class="opcion" style="margin-top:7px"><b>📋 Informe del rival</b><div class="d">Defensa ${scout.defense} · red ${scout.net}. ${scout.suggestions.join(" ")}</div></div>`:"";
   document.getElementById("tInfo").innerHTML=`<span style="display:flex;gap:2px;margin-bottom:5px">${(r.jug||[]).map(j=>avatarSVG(j,38)).join("")}</span>Rival: <b>${r.nombre}</b>${clubR} <span class="pill">nivel ${nivelPareja(r)}</span> <span class="pill oro">#${rankingFilas().find(f=>f.id===r.id).pos}</span>${r.pro?' <span class="tagpro">PRO</span>':""}<br>
   <span style="font-size:11px;color:var(--gris)">${persos}</span><br>
   <span style="font-size:11px;color:var(--gris)">${h2txt}</span><br>
   <span style="font-size:11px;color:var(--gris)">${entrada}</span><br>
-  <span style="font-size:11px;color:var(--gris)">${infoPropia()}</span>`;
+  <span style="font-size:11px;color:var(--gris)">${infoPropia()}</span>${scoutHtml}`;
   document.getElementById("tCuadro").innerHTML=FASES.map((fs,i)=>{
     if(i<torneo.startFase) return `<div style="opacity:.35">${fs}: exentos (ranking)</div>`;
     const rv=torneo.rivales[i];
@@ -3690,14 +3763,16 @@ function calcPresion_base(){
 }
 function empezarPartido(ver,coach){
   const e0=ent();
-  if(!e0.tactica) e0.tactica={agres:"normal",diana:"repartir"};
+  e0.tactica=window.RPMMatchTactics?window.RPMMatchTactics.normalizeTactics(e0.tactica):{agres:"normal",diana:"repartir",red:"equilibrada",patron:"mixto",...(e0.tactica||{})};
   TACT=coach?{...e0.tactica}:e0.tactica;
   const rival=torneo.rivales[torneo.fase];
   const h2pre=e0.h2h?e0.h2h[rival.id]:null;
   const clPre=clasificaRiv(h2pre);
   TEAM1_COLOR=(rival.club!==undefined)?CLUBES_NPC[rival.club].color:"#E06456";
   ent()._rivalesSemana.push(rival.id);
-  teams=[miTeam(),rival];
+  const dm=difCfg().opponent;
+  const rivalAjustado={...rival,jug:rival.jug.map(j=>{const attrs={};ATTR_KEYS.forEach(k=>attrs[k]=clamp(Math.round(j.attrs[k]*dm),20,99));return {...j,attrs};})};
+  teams=[miTeam(),rivalAjustado];
   teams[1].jug.forEach(j=>{j.conf=j.conf??55;});
   stats=[mkStats(),mkStats()];
   match={p:[0,0],j:[0,0],s:[0,0],hist:[],server:Math.random()<.5?0:1,fin:false,ver,chall:[3,3],revisando:false};
@@ -3750,9 +3825,9 @@ function pintaTactica(){
   if(!match||match.cpu){row.innerHTML="";return;}
   const t=ent().tactica;
   const btn=(grupo,val,txt)=>`<button class="selbtn${t[grupo]===val?" on":""}" style="font-size:10px;padding:4px 6px" onclick="setTact('${grupo}','${val}')">${txt}</button>`;
-  row.innerHTML=`<div class="chbar"><span>TÁCTICA</span><span style="display:flex;gap:4px;flex-wrap:wrap">${btn("agres","conservadora","Segura")}${btn("agres","normal","Normal")}${btn("agres","agresiva","A degüello")}<span style="color:var(--gris2)">·</span>${btn("diana","repartir","Repartir")}${btn("diana","debil","Al flojo")}</span></div>`;
+  row.innerHTML=`<div class="chbar"><span>TÁCTICA</span><span style="display:flex;gap:4px;flex-wrap:wrap">${btn("agres","conservadora","Segura")}${btn("agres","normal","Normal")}${btn("agres","agresiva","A degüello")}<span style="color:var(--gris2)">·</span>${btn("diana","repartir","Repartir")}${btn("diana","debil","Al flojo")}${btn("diana","izquierda","Izq.")}${btn("diana","derecha","Der.")}<span style="color:var(--gris2)">·</span>${btn("red","fondo","Esperar")}${btn("red","equilibrada","Equilibrar")}${btn("red","subir","Subir")}<span style="color:var(--gris2)">·</span>${btn("patron","construir","Construir")}${btn("patron","mixto","Variar")}${btn("patron","finalizar","Finalizar")}</span></div>`;
 }
-function setTact(g,v){ ent().tactica[g]=v; guardar(); pintaTactica(); addCom(`⚙ Cambio táctico: ${g==="agres"?v:"buscar "+(v==="debil"?"al flojo":"a los dos")}.`,0); }
+function setTact(g,v){ ent().tactica[g]=v; guardar(); pintaTactica(); addCom(`⚙ Cambio táctico: ${g} → ${v}.`,0); }
 function pintaChallenges(){
   const row=document.getElementById("challengeRow");
   if(!match){row.innerHTML="";return;}
@@ -3863,7 +3938,7 @@ function pintaLiveStats(){
   if(!el||!match||!match.ver||!stats) return;
   const w=[0,1].map(t=>stats[t].jug.reduce((a,j)=>a+(j.w||0),0));
   const e=[0,1].map(t=>stats[t].jug.reduce((a,j)=>a+(j.e||0),0));
-  el.innerHTML=`Winners <b style="color:var(--lima)">${w[0]}</b>-${w[1]} · Errores <b style="color:#E05656">${e[0]}</b>-${e[1]} · Táctica: ${TACT.agres}${TACT.diana==="debil"?" · al flojo":""}`;
+  el.innerHTML=`Winners <b style="color:var(--lima)">${w[0]}</b>-${w[1]} · Errores <b style="color:#E05656">${e[0]}</b>-${e[1]} · Táctica: ${TACT.agres} · ${TACT.red} · ${TACT.patron}${TACT.diana!=="repartir"?" · "+TACT.diana:""}`;
 }
 function pintaMarcadorP(){
   pintaLiveStats();
@@ -3980,10 +4055,15 @@ function mostrarFicha(cb){
   const filas=[];
   [0,1].forEach(t=>stats[t].jug.forEach((j,i)=>filas.push({n:teams[t].jug[i].n,t,w:j.w||0,e:j.e||0,bal:(j.w||0)-(j.e||0)})));
   const mvp=filas.slice().sort((a,b)=>b.bal-a.bal||b.w-a.w)[0];
+  const totW=filas.filter(f=>f.t===0).reduce((s,f)=>s+f.w,0),totE=filas.filter(f=>f.t===0).reduce((s,f)=>s+f.e,0),rivW=filas.filter(f=>f.t===1).reduce((s,f)=>s+f.w,0),rivE=filas.filter(f=>f.t===1).reduce((s,f)=>s+f.e,0);
+  const shotLabels=Object.fromEntries(Object.entries(SHOTS).map(([k,v])=>[k,v.label]));
+  const golpes=window.RPMMatchTactics?window.RPMMatchTactics.shotAnalytics(stats[0],shotLabels):[];
   document.getElementById("fichaCuerpo").innerHTML=`
     <div style="text-align:center;font-family:'Chakra Petch',sans-serif;font-size:22px;font-weight:700;margin-bottom:8px">${match.s[0]}-${match.s[1]} <span style="font-size:12px;color:var(--gris)">(${match.hist.join(", ")})</span></div>
     <table class="rk">${filas.map(f=>{const jj=[...teams[0].jug,...teams[1].jug].find(x=>x.n===f.n);return `<tr${f.n===mvp.n?' style="color:var(--oro)"':""}><td style="font-size:11px"><span style="display:inline-block;vertical-align:middle;margin-right:4px">${avatarSVG(jj,20)}</span>${f.n===mvp.n?"★ ":""}${f.n}</td><td class="pts" style="color:var(--lima)">${f.w}W</td><td class="pts" style="color:#E05656">${f.e}E</td><td class="pts">${f.bal>0?"+":""}${f.bal}</td></tr>`;}).join("")}</table>
     <div class="foot" style="text-align:left;margin-top:7px">★ MVP del partido: <b style="color:var(--oro)">${mvp.n}</b> (${mvp.w} winners, balance ${mvp.bal>0?"+":""}${mvp.bal}).</div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px"><div class="chip">Winners <b style="color:var(--lima)">${totW}-${rivW}</b></div><div class="chip">Errores <b style="color:var(--rojo)">${totE}-${rivE}</b></div><div class="chip">Balance propio <b>${totW-totE>=0?"+":""}${totW-totE}</b></div><div class="chip">Dificultad <b>${(G.dificultad||"manager").toUpperCase()}</b></div></div>
+    ${golpes.length?`<div style="border-top:1px solid var(--borde);margin-top:8px;padding-top:7px"><div class="foot" style="text-align:left;margin-bottom:4px"><b>Mapa de golpes propio</b></div>${golpes.slice(0,6).map(g=>`<div style="display:grid;grid-template-columns:1fr 42px 42px 42px;gap:5px;font-size:10px;padding:3px 0"><span>${g.label}</span><span>${g.attempts} uso</span><b style="color:var(--lima)">${g.winners}W</b><b style="color:var(--rojo)">${g.errors}E</b></div>`).join("")}</div>`:""}
     ${match.ver?"":`<div style="border-top:1px solid var(--borde);margin-top:8px;padding-top:7px">${resumenPartido().map(l=>`<div style="font-size:11.5px;line-height:1.5;color:var(--gris);padding:1px 0">📋 ${l}</div>`).join("")}</div>`}`;
   const ov=document.getElementById("fichaP");
   ov.classList.remove("oculto");
@@ -4037,7 +4117,7 @@ function finPartido(){
     c.racha=(c.racha||[]).concat(gane?"V":"D").slice(-5);
     const dMoral=gane?(f>=4?7:4):(f<2?-7:-4);
     c.compiMoral=clamp((c.compiMoral??65)+dMoral,5,95);
-    if(c.energia<20&&Math.random()<(staffNiv("fisio")?Math.max(.08,.3-.05*staffNiv("fisio")):.3)){
+    if(c.energia<20&&Math.random()<Math.min(.75,(staffNiv("fisio")?Math.max(.08,.3-.05*staffNiv("fisio")):.3)*difCfg().injury)){
       c.lesion={...pick(LESIONES)};
       if(c.staff&&c.staff.fisio) c.lesion.sem=Math.max(1,c.lesion.sem-1);
       seLesiona=true;lesionTxt=c.lesion.n;
@@ -4062,7 +4142,7 @@ function finPartido(){
         const k=pick(ATTR_KEYS);
         if(j.attrs[k]<88) j.attrs[k]++;
       }
-      if(j.energia<20&&Math.random()<(G.clubG.staff.fisio?.15:.3)&&!j.lesion){
+      if(j.energia<20&&Math.random()<Math.min(.75,(G.clubG.staff.fisio?.15:.3)*difCfg().injury)&&!j.lesion){
         j.lesion={...pick(LESIONES)};
         if(G.clubG.staff.fisio) j.lesion.sem=Math.max(1,j.lesion.sem-1);
         seLesiona=true;lesionTxt=`${j.n}: ${j.lesion.n}`;
@@ -4072,7 +4152,7 @@ function finPartido(){
   }
   match=null;
 
-  const neto=(x)=>{const r=G.modo==="carrera"&&G.carrera.staff&&G.carrera.staff.rep;return r?Math.round(x*(1-(r.com||15)/100)):x;};
+  const neto=(x)=>{const r=G.modo==="carrera"&&G.carrera.staff&&G.carrera.staff.rep;const base=r?x*(1-(r.com||15)/100):x;return Math.round(base*difCfg().economy);};
   if(!gane){
     const idx=loserIdx(f);
     e.pts+=torneo.pts[idx]||0;e.dinero+=neto(torneo.premio[idx]||0);
@@ -4233,6 +4313,7 @@ function pintarLogos(){
 /* ---------- arranque ---------- */
 irA("menu");
 pintarMenu();
+window.addEventListener("rising-padel-engine-ready",()=>pintarMenu());
 pintarLogos();
 (function(){
   const spl=document.getElementById("splash");
